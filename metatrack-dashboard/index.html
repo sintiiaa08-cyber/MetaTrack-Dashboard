@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MetaTrack Dashboard</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.4/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+<aside>
+  <div class="logo"><i></i>MetaTrack</div>
+  <nav>
+    <button data-p="pantau" class="act">Pantau</button>
+    <button data-p="laporan">Laporan</button>
+    <button data-p="kontrol">Kontrol</button>
+    <button data-p="setelan">Pengaturan</button>
+  </nav>
+</aside>
+
+<main>
+  <header>
+    <h1 id="ttl">Ringkasan</h1>
+    <div class="hr">
+      <span class="pill"><span id="cd" class="dot off"></span><span id="ct">Terputus</span></span>
+      <button class="btn blue" id="bc">Hubungkan</button>
+    </div>
+  </header>
+
+  <!-- Halaman 1: Pantau (ringkasan + peta + sinyal) -->
+  <section class="page" id="p-pantau">
+    <div class="card hero" id="hero">
+      <div class="st">
+        <span class="led"></span>
+        <div>
+          <b id="stT">Menunggu…</b>
+          <small id="stS"></small>
+          <div class="bar" id="stB" hidden><i></i></div>
+        </div>
+      </div>
+      <div class="mx">
+        <div><span id="mxL">Estimasi sumber</span><b id="mxP">–</b></div>
+        <div><span>Laju emisi</span><b id="mxQ">–</b></div>
+        <div><span>Node aktif</span><b id="mxN">–</b></div>
+      </div>
+    </div>
+
+    <div class="chips" id="chips"></div>
+
+    <div class="card">
+      <h2>Peta sumber</h2>
+      <canvas id="map" width="900" height="360"></canvas>
+      <div class="lg"><span>■ Node tertinggi</span><span>▲ Weighted centroid</span><span>◆ Inversi GPM</span><span>✕ Sumber sebenarnya</span><span>Area merah: peluang sumber</span></div>
+    </div>
+
+    <div class="card">
+      <div class="head"><h2>Sinyal</h2><span class="mute">5 menit terakhir</span></div>
+      <canvas id="chart" width="1100" height="260"></canvas>
+      <div class="lg" id="clg"></div>
+    </div>
+
+    <details class="card">
+      <summary>Detail teknis</summary>
+      <div class="scroll" style="margin-top:16px"><div id="cards"></div></div>
+      <p class="note" id="env"></p>
+      <h3>Hasil lokalisasi</h3>
+      <table id="res"></table>
+      <p class="note" id="resnote"></p>
+      <p class="note">Sinyal dalam ppm bila koefisien a dan b sudah diisi, bila belum berupa indeks gas G = R0/Rs. Packet loss dihitung dari celah nomor urut paket.</p>
+    </details>
+  </section>
+
+  <!-- Halaman 4: Laporan -->
+  <section class="page" id="p-laporan" hidden>
+    <div class="card">
+      <h2>Percobaan</h2>
+      <div class="row">
+        <div style="flex:2 1 200px"><label for="lab">Label percobaan</label><input id="lab" placeholder="S1-W2-R1"></div>
+        <div><label for="u">Kecepatan angin (m/s)</label><input id="u" type="number" step="0.1"></div>
+        <div><label for="tx">Sumber asli x (m)</label><input id="tx" type="number" step="0.02"></div>
+        <div><label for="ty">Sumber asli y (m)</label><input id="ty" type="number" step="0.02"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div class="btns">
+          <button class="btn blue" id="xs">Mulai percobaan</button>
+          <button class="btn line" id="xr">Tandai gas dilepas</button>
+          <button class="btn red" id="xe">Selesai dan unduh PDF</button>
+        </div>
+      </div>
+      <p class="note" id="xmsg">Percobaan memakai baseline yang sedang berjalan, jadi pastikan udara bersih dan gas belum dilepas. Jangan tutup atau muat ulang halaman sebelum PDF terunduh.</p>
+    </div>
+    <div class="card">
+      <div class="head"><h2 id="rt">Laporan</h2>
+        <div class="btns" id="rdl" hidden><button class="btn line" id="rpdf">Unduh PDF</button><button class="btn line" id="rcsv">Unduh CSV</button></div>
+      </div>
+      <div id="rep"></div>
+    </div>
+    <div class="card">
+      <h2>Riwayat percobaan</h2>
+      <div class="scroll" id="hist"></div>
+    </div>
+  </section>
+
+  <!-- Halaman 5: Kontrol -->
+  <section class="page" id="p-kontrol" hidden>
+    <div class="grid g2">
+      <div class="card">
+        <h2>Baseline</h2>
+        <div class="row"><button class="btn red" id="bb">Rekam ulang baseline</button></div>
+        <p class="note">Baseline otomatis menyesuaikan diri saat udara bersih. Rekam ulang hanya bila lingkungan berubah drastis.</p>
+
+        <h2 style="margin-top:24px">Perintah node</h2>
+        <div class="row">
+          <div style="flex:0 0 110px"><label for="tg">Target</label><select id="tg"><option value="all">Semua</option><option>1</option><option>2</option><option>3</option></select></div>
+          <div class="btns"><button class="btn line" data-c="start">Start</button><button class="btn line" data-c="stop">Stop</button><button class="btn line" data-c="version">Versi</button></div>
+        </div>
+
+        <h2 style="margin-top:24px">Update firmware (OTA)</h2>
+        <div class="row">
+          <div><label for="ok">Kunci OTA</label><input id="ok" type="password" autocomplete="off"></div>
+          <div style="flex:2 1 220px"><label for="ou">URL firmware (http://…/file.bin)</label><input id="ou" placeholder="http://192.168.1.10:8000/node.bin"></div>
+          <div style="flex:0 0 auto"><button class="btn blue" id="bo">Kirim OTA</button></div>
+        </div>
+      </div>
+      <div class="card"><h2>Log</h2><div id="log"></div></div>
+    </div>
+  </section>
+
+  <!-- Halaman 6: Pengaturan -->
+  <section class="page card" id="p-setelan" hidden>
+    <h2>Koneksi</h2>
+    <div class="row">
+      <div style="flex:2 1 260px"><label for="host">Broker (WebSocket)</label><input id="host"></div>
+      <div><label for="user">Username</label><input id="user"></div>
+      <div><label for="pass">Password</label><input id="pass" type="password" autocomplete="off"></div>
+      <div><label for="prefix">Prefix topik</label><input id="prefix"></div>
+    </div>
+    <h2 style="margin-top:24px">Parameter sensor dan model</h2>
+    <div class="row">
+      <div><label for="Vc">Vc (V)</label><input id="Vc" type="number" step="0.1"></div>
+      <div><label for="RL">RL (kΩ)</label><input id="RL" type="number" step="0.1"></div>
+      <div><label for="Nb">Sampel baseline</label><input id="Nb" type="number"></div>
+      <div><label for="H">H sumber (m)</label><input id="H" type="number" step="0.01"></div>
+      <div><label for="z">z sensor (m)</label><input id="z" type="number" step="0.01"></div>
+      <div><label for="py">p σy</label><input id="py" type="number" step="0.01"></div>
+      <div><label for="qy">q σy</label><input id="qy" type="number" step="0.01"></div>
+      <div><label for="pz">p σz</label><input id="pz" type="number" step="0.01"></div>
+      <div><label for="qz">q σz</label><input id="qz" type="number" step="0.01"></div>
+    </div>
+    <h2 style="margin-top:24px">Posisi dan kalibrasi node</h2>
+    <table><thead><tr><th>Node</th><th>x (m)</th><th>y (m)</th><th>a</th><th>b</th></tr></thead><tbody id="nt"></tbody></table>
+    <p class="note">Rs/R0 = a·C^b. Selama a dan b kosong, sinyal memakai indeks gas G = R0/Rs dan inversi GPM belum berjalan. Posisi node harus sama dengan tata letak di pelat uji. Pengaturan tersimpan di browser.</p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
